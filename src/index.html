@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=390, initial-scale=1.0">
+<title>国民皆保険が消えた日本｜医療費シミュレーション</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    background: #000; overflow: hidden;
+    font-family: 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Yu Gothic', sans-serif;
+  }
+  body {
+    display: flex; align-items: center; justify-content: center;
+  }
+  #wrap {
+    position: relative; width: 390px; height: 692px;
+    flex: 0 0 auto; overflow: hidden;
+    transform-origin: center center;
+    background: radial-gradient(120% 90% at 50% 18%, #0b1530 0%, #050912 55%, #000 100%);
+    user-select: none;
+  }
+  /* ---- map ---- */
+  #map {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    background: transparent; z-index: 1;
+  }
+  .leaflet-container { background: transparent !important; outline: none; }
+  .leaflet-control-attribution {
+    background: rgba(0,0,0,.35) !important; color: #5a6b85 !important;
+    font-size: 8px !important;
+  }
+  .leaflet-interactive { transition: fill .25s linear, fill-opacity .25s linear; }
+
+  /* ---- HUD layer ---- */
+  #hud {
+    position: absolute; inset: 0; z-index: 5;
+    pointer-events: none;
+  }
+  .glow { filter: drop-shadow(0 0 6px currentColor); }
+
+  /* top strip */
+  #topbar {
+    position: absolute; top: 0; left: 0; right: 0;
+    padding: 12px 14px 18px;
+    background: linear-gradient(#000d 0%, #000a 55%, #0000 100%);
+  }
+  #title {
+    font-size: 26px; font-weight: 900; letter-spacing: .5px;
+    color: #fff; line-height: 1.12;
+    text-shadow: 0 0 12px #ff3b3b88, 0 2px 4px #000;
+  }
+  #title .b { color: #ff4b4b; }
+  #subtitle {
+    margin-top: 5px; font-size: 15px; font-weight: 800;
+    color: #ffd86b; text-shadow: 0 0 8px #ffae0099, 0 1px 2px #000;
+  }
+  #selfward {
+    margin-top: 6px; display: inline-block;
+    font-size: 12px; font-weight: 800; color: #cfe0ff;
+    background: #1f3b78cc; border: 1px solid #5b8cff88;
+    padding: 2px 9px; border-radius: 11px;
+    box-shadow: 0 0 10px #2c5cc066;
+  }
+  #clock {
+    position: absolute; top: 13px; right: 14px; text-align: right;
+    font-family: 'Courier New', monospace;
+  }
+  #clock .lbl { font-size: 9px; color: #7fa8ff; letter-spacing: 2px; }
+  #clock .val { font-size: 17px; font-weight: 900; color: #aee3ff;
+    text-shadow: 0 0 8px #2ad4ff99; }
+
+  /* big intro hook */
+  #hook {
+    position: absolute; left: 0; right: 0; top: 150px;
+    text-align: center; opacity: 0;
+  }
+  #hook .big {
+    font-size: 40px; font-weight: 900; color: #fff;
+    text-shadow: 0 0 18px #ff2b2b, 0 0 40px #ff2b2baa;
+  }
+
+  /* counter card */
+  #card {
+    position: absolute; left: 12px; right: 12px; top: 178px;
+    background: linear-gradient(160deg, #0e1a36f2 0%, #0a1326e0 100%);
+    border: 1.5px solid #ff5b5b66; border-radius: 16px;
+    padding: 14px 14px 16px; opacity: 0;
+    box-shadow: 0 0 26px #ff2b2b33, inset 0 0 22px #00000066;
+    backdrop-filter: blur(2px);
+  }
+  #card .casehead { display: flex; align-items: center; gap: 9px; }
+  #card .icon { font-size: 26px; filter: drop-shadow(0 0 6px #ffae0088); }
+  #card .cname { font-size: 21px; font-weight: 900; color: #fff; line-height: 1.05; }
+  #card .csub  { font-size: 11px; color: #9fb4d6; font-weight: 700; }
+
+  .row { margin-top: 12px; }
+  .rlabel { font-size: 12px; font-weight: 800; letter-spacing: .5px; }
+  .rval   { font-family: 'Courier New', monospace; font-weight: 900; line-height: 1; }
+  .now  .rlabel { color: #5fe0a0; }
+  .now  .rval   { font-size: 24px; color: #7dffb6; text-shadow: 0 0 8px #28e08a88; }
+  .priv .rlabel { color: #ff7a7a; }
+  .priv .rval   { font-size: 40px; color: #ff5252; text-shadow: 0 0 14px #ff2b2bcc; }
+  .priv .est    { font-size: 11px; color: #ffb38a; font-weight:700; letter-spacing:.3px;}
+  #mult {
+    margin-top: 9px; display: inline-block;
+    font-size: 19px; font-weight: 900; color: #fff;
+    background: #c11515; border-radius: 9px; padding: 3px 11px;
+    box-shadow: 0 0 16px #ff2b2b88; transform: scale(1);
+  }
+  #mult .x { font-size: 14px; }
+
+  /* bottom panel */
+  #bottom {
+    position: absolute; left: 0; right: 0; bottom: 0;
+    padding: 16px 14px 18px;
+    background: linear-gradient(#0000 0%, #000a 35%, #000d 100%);
+  }
+  #forgo-lbl { font-size: 13px; font-weight: 800; color: #ffd0d0; }
+  #forgo-lbl b { color: #ff5252; font-size: 16px; }
+  #gauge {
+    margin-top: 6px; height: 16px; border-radius: 9px;
+    background: #ffffff14; border: 1px solid #ffffff22; overflow: hidden;
+    position: relative;
+  }
+  #gfill {
+    height: 100%; width: 0%;
+    background: linear-gradient(90deg, #2a8bff, #ffd23f 55%, #ff3b3b);
+    box-shadow: 0 0 12px #ff3b3b88; transition: width .2s linear;
+  }
+  #legend {
+    margin-top: 11px; display: flex; align-items: center; gap: 8px;
+    font-size: 10px; color: #b9c6dd; font-weight: 700;
+  }
+  #legbar {
+    flex: 1; height: 9px; border-radius: 5px;
+    background: linear-gradient(90deg,#1b6fff,#22d3ee,#ffd23f,#ff8c1a,#ff2b2b);
+  }
+  #source {
+    margin-top: 8px; font-size: 9px; color: #6b7c98; line-height: 1.35;
+  }
+
+  /* phase caption (mid screen banner) */
+  #caption {
+    position: absolute; left: 10px; right: 10px; top: 470px;
+    text-align: center; opacity: 0;
+  }
+  #caption .c {
+    display: inline-block; font-size: 17px; font-weight: 900; color: #fff;
+    background: #c11515ee; padding: 7px 14px; border-radius: 10px;
+    box-shadow: 0 0 18px #ff2b2baa; text-shadow: 0 1px 2px #000;
+    line-height: 1.25;
+  }
+
+  /* engagement */
+  #engage {
+    position: absolute; inset: 0; z-index: 8;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 16px; opacity: 0; pointer-events: none;
+    background: radial-gradient(80% 60% at 50% 45%, #15050acc, #000000ee);
+  }
+  #engage .q { font-size: 27px; font-weight: 900; color: #fff; text-align: center;
+    text-shadow: 0 0 16px #ff2b2b; line-height: 1.25; }
+  #engage .q small { display:block; font-size:14px; color:#ffd86b; margin-top:6px;}
+  #engage .choices { display: flex; gap: 14px; }
+  #engage .ch { font-size: 18px; font-weight: 900; padding: 12px 18px; border-radius: 14px;
+    color:#fff; }
+  #engage .yes { background:#1f6feeee; box-shadow:0 0 18px #2a8bffaa;}
+  #engage .no  { background:#c11515ee; box-shadow:0 0 18px #ff2b2baa;}
+  #engage .cta { font-size: 14px; font-weight: 800; color:#aee3ff;
+    background:#0a1326cc; border:1px solid #2a8bff66; padding:8px 14px; border-radius:20px;}
+
+  /* flash for ドン! SE moments */
+  #flash { position:absolute; inset:0; z-index:7; background:#fff; opacity:0; pointer-events:none;}
+
+  @keyframes pop { 0%{transform:scale(.6);opacity:0;} 60%{transform:scale(1.12);opacity:1;} 100%{transform:scale(1);opacity:1;} }
+  @keyframes pulse { 0%,100%{transform:scale(1);} 50%{transform:scale(1.07);} }
+  .pulse { animation: pulse .5s ease; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="map"></div>
+
+  <div id="hud">
+    <div id="topbar">
+      <div id="title">国民皆保険が<span class="b">消えた</span>日本</div>
+      <div id="subtitle">あなたの医療費、何倍に？</div>
+      <span id="selfward">2027年・全国シミュレーション</span>
+    </div>
+    <div id="clock">
+      <div class="lbl">自己負担</div>
+      <div class="val" id="clockval">3割</div>
+    </div>
+
+    <div id="hook"><div class="big">もし、<br>全額自己負担に<br>なったら？</div></div>
+
+    <div id="card">
+      <div class="casehead">
+        <div class="icon" id="c-icon">🏥</div>
+        <div>
+          <div class="cname" id="c-name">盲腸の手術</div>
+          <div class="csub" id="c-sub">虫垂炎・入院込み</div>
+        </div>
+      </div>
+      <div class="row now">
+        <div class="rlabel">いまの自己負担（皆保険・3割）</div>
+        <div class="rval" id="v-now">21万円</div>
+      </div>
+      <div class="row priv">
+        <div class="rlabel">民営化後（推定・全額）<span class="est" id="c-unit">／1回</span></div>
+        <div class="rval" id="v-priv">０円</div>
+        <div class="est">※米国平均ベースの推定（$1=¥150）</div>
+      </div>
+      <div id="mult"><span id="mult-v">×1</span><span class="x"> 倍</span></div>
+    </div>
+
+    <div id="caption"><span class="c" id="caption-t"></span></div>
+
+    <div id="bottom">
+      <div id="forgo-lbl">受診を諦める人（全国推定）：<b id="forgo-v">0%</b></div>
+      <div id="gauge"><div id="gfill"></div></div>
+      <div id="legend">
+        <span>受診できる</span>
+        <div id="legbar"></div>
+        <span>諦める</span>
+      </div>
+      <div id="source">出典：所得=内閣府「県民経済計算」(2020)／医療費=米国平均(KFF・USRDS等)を$1=¥150換算した推定。受診控え率=医療需要の価格弾力性(RAND医療保険実験 ε≈−0.2)＋米国NHISの所得勾配に校正した推定。高額療養費の上限は未適用。</div>
+    </div>
+  </div>
+
+  <div id="engage">
+    <div class="q">医療の「完全民営化」<br>あなたは？<small>👇 コメントで教えて</small></div>
+    <div class="choices">
+      <div class="ch yes">👍 まだ賛成</div>
+      <div class="ch no">👎 絶対反対</div>
+    </div>
+    <div class="cta">❤️ いいねで「皆保険を守れ」</div>
+  </div>
+
+  <div id="flash"></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="./data/data.js"></script>
+<script>
+// ============================ FIT TO WIDTH ============================
+// デザイン基準 390x692 を画面幅いっぱいに拡大（SVGベクターなので精細）
+const wrapEl = document.getElementById('wrap');
+function fitToScreen(){
+  const s = window.innerWidth / 390;            // 横幅いっぱい
+  wrapEl.style.transform = 'scale(' + s + ')';
+}
+window.addEventListener('resize', fitToScreen);
+fitToScreen();
+
+// ============================ MAP ============================
+const map = L.map('map', {
+  zoomControl: false, attributionControl: true,
+  dragging: false, scrollWheelZoom: false, doubleClickZoom: false,
+  boxZoom: false, keyboard: false, touchZoom: false, tap: false,
+  zoomSnap: 0.01, fadeAnimation: false,
+});
+map.attributionControl.setPrefix('');
+
+const layers = {};   // id -> leaflet layer
+let geoReady = false;
+
+// 受診控え率 -> 色 (青→シアン→黄→橙→赤)
+function colorFor(v) {
+  const stops = [
+    [0.00, [27,111,255]],
+    [0.30, [34,211,238]],
+    [0.55, [255,210,63]],
+    [0.78, [255,140,26]],
+    [1.00, [255,43,43]],
+  ];
+  v = Math.max(0, Math.min(1, v));
+  for (let i = 1; i < stops.length; i++) {
+    if (v <= stops[i][0]) {
+      const [a, ca] = stops[i-1], [b, cb] = stops[i];
+      const t = (v - a) / (b - a);
+      const c = ca.map((x, k) => Math.round(x + (cb[k]-x)*t));
+      return `rgb(${c[0]},${c[1]},${c[2]})`;
+    }
+  }
+  return 'rgb(255,43,43)';
+}
+
+// privatization progress 0..1 -> 各県の表示受診控え
+let privT = 0;            // グローバル進行
+const BASE_FORGO = 0.04;  // 皆保険時はほぼ全員受診できる
+function dispForgo(income) {
+  return BASE_FORGO + (forgoRate(income) - BASE_FORGO) * privT;
+}
+
+function styleFor(id) {
+  const p = PREF[id];
+  const rate = p ? dispForgo(p.income) : 0;       // 実値（ラベルと同じ・0.04〜0.36）
+  // 色は実データ範囲 [BASE_FORGO .. FORGO_MAX] を [0..1] に伸張してフル階調を使う
+  // （数値ラベルは実値のまま、色のコントラストだけ最大化する地図の常套手法）
+  const norm = (rate - BASE_FORGO) / (FORGO_MAX - BASE_FORGO);
+  return {
+    weight: 0.6,
+    color: '#020912',
+    fillColor: colorFor(norm),
+    fillOpacity: 0.9,
+    stroke: true,
+  };
+}
+
+function restyle() {
+  if (!geoReady) return;
+  for (const id in layers) layers[id].setStyle(styleFor(+id));
+}
+
+fetch('./data/japan.geojson')
+  .then(r => r.json())
+  .then(geo => {
+    L.geoJSON(geo, {
+      style: f => styleFor(f.properties.id),
+      onEachFeature: (f, layer) => { layers[f.properties.id] = layer; },
+    }).addTo(map);
+    geoReady = true;
+    map.fitBounds([[30.8, 128.5], [45.9, 146.2]], { padding: [6, 6] });
+    restyle();
+  })
+  .catch(e => console.error('geojson load failed', e));
+
+// ============================ HUD refs ============================
+const $ = s => document.querySelector(s);
+const elClockVal = $('#clockval');
+const elHook = $('#hook'), elHookBig = $('#hook .big');
+const elCard = $('#card');
+const elCIcon = $('#c-icon'), elCName = $('#c-name'), elCSub = $('#c-sub'), elCUnit = $('#c-unit');
+const elVNow = $('#v-now'), elVPriv = $('#v-priv'), elMult = $('#mult'), elMultV = $('#mult-v');
+const elForgoV = $('#forgo-v'), elGFill = $('#gfill');
+const elCap = $('#caption'), elCapT = $('#caption-t');
+const elEngage = $('#engage'), elFlash = $('#flash');
+
+const man = n => Math.round(n/10000).toLocaleString('ja-JP') + '万円';
+
+function flash(strength=0.85) {
+  elFlash.style.transition = 'none'; elFlash.style.opacity = strength;
+  requestAnimationFrame(() => {
+    elFlash.style.transition = 'opacity .45s ease-out'; elFlash.style.opacity = 0;
+  });
+}
+function pulse(el){ el.classList.remove('pulse'); void el.offsetWidth; el.classList.add('pulse'); }
+
+// ============================ TIMELINE ============================
+// 各イベントは {t: ms, fn}。requestAnimationFrame で進行管理。
+const T0 = performance.now();
+let lastForgoShown = 0;
+
+// カウンタ補間ステート
+let counter = { active:false, from:0, to:0, start:0, dur:1400, jp3:0 };
+function startCount(c){
+  elCIcon.textContent = c.icon;
+  elCName.textContent = c.label;
+  elCSub.textContent = c.sub;
+  elCUnit.textContent = '／' + c.unit;
+  elVNow.textContent = man(c.jp3);
+  counter = { active:true, from:0, to:c.us, start:performance.now(), dur:1500, jp3:c.jp3 };
+  pulse(elCard);
+}
+
+const events = [];
+function at(t, fn){ events.push({t, fn, done:false}); }
+
+// --- 0-3s : フック（0秒目から完成形マップ＋巨大テロップ） ---
+at(120,  () => { flash(0.9); });                       // ドン!
+at(150,  () => { elHook.style.transition='opacity .3s'; elHook.style.opacity=1; });
+at(2600, () => { elHook.style.opacity=0; });
+
+// --- 3-7s : イントロビュー（何をするか） ---
+at(3000, () => { showCaption('AIが試算：皆保険が崩壊し<br>完全民営化したら？'); });
+at(5200, () => { showCaption('47都道府県で「医療費」と<br>「受診控え」を可視化'); });
+at(7000, () => { hideCaption(); elCard.style.transition='opacity .4s'; elCard.style.opacity=1; pulse(elCard); });
+
+// --- 7-22s : 4ケースのカウンター激増 ---
+const CASE_GAP = 3600;
+CASES.forEach((c, i) => {
+  const base = 7400 + i*CASE_GAP;
+  at(base,        () => { startCount(c); flash(0.5); });
+  at(base+1700,   () => { // 倍率確定で強調
+    const m = Math.round(c.us / c.jp3);
+    elMultV.textContent = '×' + m.toLocaleString('ja-JP');
+    pulse(elMult); flash(0.4);
+  });
+});
+
+// --- 22-34s : マップ民営化進行（青→赤） ---
+const PRIV_START = 7400 + CASES.length*CASE_GAP + 400; // ~22200
+at(PRIV_START,       () => { showCaption('お金が無くて<br>病院に行けない人が急増'); });
+at(PRIV_START+4200,  () => { showCaption('低所得の県ほど<br>「受診控え」が深刻に', '#c11515'); flash(0.5); });
+at(PRIV_START+8200,  () => { hideCaption(); });
+
+// --- 34-40s : 健康格差サマリ ---
+const SUM = PRIV_START + 8600;
+at(SUM,      () => {
+  const tk = forgoRate(PREF[13].income), wk = forgoRate(PREF[47].income);
+  showCaption(`東京 ${Math.round(tk*100)}% → 沖縄 ${Math.round(wk*100)}%<br>受診を諦める「健康格差」`, '#7a1020');
+  flash(0.6);
+});
+at(SUM+4200, () => { hideCaption(); });
+
+// --- 40s+ : エンゲージ二択 ---
+const ENG = SUM + 4600;
+at(ENG, () => { elEngage.style.transition='opacity .5s'; elEngage.style.opacity=1; flash(0.4); });
+
+function showCaption(html, bg){
+  elCapT.innerHTML = html;
+  if (bg) elCapT.style.background = bg + 'ee';
+  elCap.style.transition='opacity .35s'; elCap.style.opacity=1;
+  elCapT.style.animation='pop .4s ease';
+}
+function hideCaption(){ elCap.style.opacity=0; }
+
+// privT を時間で滑らかに進める（PRIV_START→SUM で 0→1）
+function updatePrivT(now){
+  const el = now - T0;
+  let target = 0;
+  if (el < PRIV_START) target = Math.min(0.28, (el/PRIV_START)*0.28); // ケース中に微増
+  else if (el < SUM)   target = 0.28 + (el-PRIV_START)/(SUM-PRIV_START)*0.72;
+  else target = 1;
+  privT += (target - privT) * 0.06;
+  restyle();
+
+  // 受診控え全国平均ゲージ
+  const avg = (BASE_FORGO + (FORGO_AVG-BASE_FORGO)*privT);
+  const pct = Math.round(avg*100);
+  if (pct !== lastForgoShown){
+    elForgoV.textContent = pct + '%';
+    elGFill.style.width = pct + '%';
+    lastForgoShown = pct;
+  }
+}
+
+// メインループ
+function loop(now){
+  const el = now - T0;
+  // events
+  for (const e of events){ if (!e.done && el >= e.t){ e.fn(); e.done = true; } }
+  // counter tween
+  if (counter.active){
+    const k = Math.min(1, (now - counter.start)/counter.dur);
+    const ease = 1 - Math.pow(1-k, 3);
+    const v = counter.from + (counter.to-counter.from)*ease;
+    elVPriv.textContent = man(v);
+    if (k >= 1) counter.active = false;
+  }
+  // 0秒目から動く時計（自己負担表示が 3割→全額 へ）
+  if (el > PRIV_START){
+    elClockVal.textContent = '全額';
+    elClockVal.style.color = '#ff6b6b';
+  }
+  updatePrivT(now);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
